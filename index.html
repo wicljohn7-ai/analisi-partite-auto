@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Analisi Partite</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d32;--muted:#9aa8c4;--line:#293653;--accent:#69e0b0;--bad:#ff8d8d}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 15% 0,#1b3151 0,transparent 36%),var(--bg);color:#eef4ff;font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:880px;margin:50px auto;padding:20px}.brand{color:var(--accent);font-size:13px;letter-spacing:.16em;text-transform:uppercase;font-weight:800}
+h1{font-size:clamp(32px,6vw,54px);margin:8px 0}p{color:var(--muted);line-height:1.6}
+.panel{background:#151d32eF;border:1px solid var(--line);border-radius:20px;padding:24px;margin:22px 0;box-shadow:0 18px 55px #0005}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}label{display:block;font-size:13px;color:#bdc9df;margin-bottom:7px}
+input{width:100%;padding:14px;border-radius:10px;border:1px solid #344361;background:#0d1528;color:white;font:inherit}
+.full{grid-column:1/-1}button{border:0;border-radius:11px;padding:15px 20px;background:var(--accent);color:#082116;font-weight:800;font-size:16px;cursor:pointer}button:disabled{opacity:.55;cursor:wait}
+#status{margin-top:12px;color:var(--muted)}.error{color:var(--bad)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.tile{background:#0d1528;border:1px solid var(--line);border-radius:12px;padding:15px;min-width:0}.tile h3{margin:0 0 10px;font-size:15px;color:var(--accent)}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace;color:#d8e2f4;margin:0}
+ul{padding-left:20px;color:#e4eafa;line-height:1.6}.muted{color:var(--muted);font-size:13px}
+@media(max-width:620px){main{margin:20px auto;padding:14px}.panel{padding:17px}form,.grid{grid-template-columns:1fr}.full{grid-column:auto}}
+</style></head>
+<body><main>
+<div class="brand">Football intelligence</div><h1>Analisi Partite</h1>
+<p>Inserisci data e squadre. Il sistema cerca la partita su FotMob e DirettaGoal e recupera lo storico disponibile prima di preparare i dati per l’analisi.</p>
+<section class="panel"><form id="form">
+<div><label for="date">Data della partita</label><input id="date" type="date" required></div>
+<div><label for="home">Squadra di casa</label><input id="home" maxlength="80" placeholder="Es. Inter" required></div>
+<div class="full"><label for="away">Squadra ospite</label><input id="away" maxlength="80" placeholder="Es. Juventus" required></div>
+<div class="full"><button id="submit" type="submit">Analizza partita</button><div id="status" role="status"></div></div>
+</form></section>
+<section id="result" class="panel" hidden aria-live="polite"></section>
+<p class="muted">I dati mancanti non vengono inventati. Fonti esterne non ufficiali possono essere temporaneamente indisponibili; le limitazioni sono indicate nel risultato.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id), form=$('form');
+$('date').value=new Date().toISOString().slice(0,10);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function tile(title,body){return '<div class="tile"><h3>'+esc(title)+'</h3>'+body+'</div>'}
+form.addEventListener('submit',async e=>{
+ e.preventDefault();const btn=$('submit'),status=$('status'),out=$('result');
+ btn.disabled=true;status.textContent='Ricerca delle fonti e recupero dello storico…';status.className='';out.hidden=true;
+ try{
+  const payload={date:$('date').value,home:$('home').value.trim(),away:$('away').value.trim()};
+  const res=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const data=await res.json();if(!res.ok)throw Object.assign(new Error(data.error||'Analisi non disponibile'),{data});
+  const f=data.fields||{},warnings=data.warnings||[],sources=data.sources||[];
+  const statusRows=Object.entries(data.provider_status||{}).map(([k,v])=>'<li><b>'+esc(k)+'</b>: '+esc(v)+'</li>').join('');
+  const warn=warnings.length?'<ul>'+warnings.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p>Nessun avviso segnalato.</p>';
+  const hist=(name,value)=>tile(name,'<pre>'+esc(value||'Storico non disponibile')+'</pre>');
+  out.innerHTML='<h2>'+esc(f.Aname)+' – '+esc(f.Bname)+'</h2><p>'+esc(f.comp)+' · '+esc(f.date)+'</p>'+
+   '<div class="grid">'+tile('Fonti consultate','<ul>'+statusRows+'</ul>')+
+   tile('Qualità dati','<p>Casa: '+esc(data.quality?.home_matches)+' partite<br>Trasferta: '+esc(data.quality?.away_matches)+' partite<br>Archivio storico: '+(data.quality?.historical_archive?'disponibile':'non disponibile')+'<br>xG: non disponibile</p>')+
+   hist('Ultime partite · '+f.Aname,f.Am)+hist('Ultime partite · '+f.Bname,f.Bm)+
+   hist('Scontri diretti',f.h2h)+tile('Avvisi',warn)+'</div>'+
+   '<p class="muted">Medie gol di riferimento: casa '+esc(f.muH)+' · ospite '+esc(f.muA)+'. Questi dati descrivono lo storico recuperato, non sono una garanzia di risultato.</p>'+
+   (data.direttagoal_url?'<p><a style="color:var(--accent)" target="_blank" rel="noopener" href="'+esc(data.direttagoal_url)+'">Apri la scheda DirettaGoal</a></p>':'');
+  out.hidden=false;status.textContent='Dati della partita recuperati.';
+ }catch(err){
+  const d=err.data||{};status.textContent=err.message;status.className='error';
+  if(d.warnings?.length){out.innerHTML='<h2>Dettagli</h2><ul>'+d.warnings.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';out.hidden=false}
+ }finally{btn.disabled=false}
+});
+</script></body></html>
